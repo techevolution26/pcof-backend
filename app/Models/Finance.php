@@ -7,7 +7,7 @@ class Finance extends Model
     use HasFactory;
 
     protected $fillable = [
-        'type', // e.g., 'collection', 'tithe', 'offering'
+        'type', // e.g., 'collection', 'tithe', 'offering' 'Donations'
         'amount',
         'date',
         'member_id', // foreign key to members table

@@ -4,11 +4,13 @@ namespace App\Http\Controllers\Api\Admin;
 
 use App\Http\Controllers\Controller;
 use App\Models\Payment;
+use App\Models\Reconciliation;
 use App\Models\Tithe;
 use Carbon\Carbon;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Storage;
+use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class FinanceController extends Controller
 {
@@ -26,6 +28,28 @@ class FinanceController extends Controller
         }
 
         return $q->orderByDesc('created_at')->paginate(30);
+    }
+
+    /**
+     * Approve a submitted payment.
+     * POST /api/admin/finance/payments/{id}/approve
+     */
+    public function approvePayment(Request $r, $id)
+    {
+        $payment = Payment::findOrFail($id);
+        $this->authorize('update', $payment); // ensure policy allows
+
+        // only allow approving submitted payments
+        if ($payment->status !== 'submitted') {
+            return response()->json(['message' => 'Payment not in submitted state'], 400);
+        }
+
+        $payment->status = 'approved';
+        $payment->approved_by = $r->user()->id ?? null;
+        $payment->approved_at = Carbon::now();
+        $payment->save();
+
+        return response()->json($payment);
     }
 
     public function storePayment(Request $r)
@@ -140,11 +164,162 @@ class FinanceController extends Controller
     }
 
     // in App\Models\Payment.php (and/or Asset model)
-public function getFileUrlAttribute()
-{
-    if (empty($this->file_path)) return null;
-    // if using public disk and local storage
-    return Storage::disk('public')->url($this->file_path);
-}
+    public function getFileUrlAttribute()
+    {
+        if (empty($this->file_path)) {
+            return null;
+        }
 
+        // if using public disk and local storage
+        return Storage::disk('public')->url($this->file_path);
+    }
+
+    /**
+     * Monthly summary/ledger for a church (basic)
+     * GET /api/admin/finance/ledger?church_id=&year=&month=
+     */
+    public function ledger(Request $r)
+    {
+        $user = $r->user();
+        $this->authorize('viewAny', Payment::class);
+
+        $churchId = $r->get('church_id') ?? ($user->role === 'church_admin' ? $user->church_id : null);
+        if (! $churchId) {
+            return response()->json(['message' => 'church_id required'], 400);
+        }
+
+        // optionally restrict church_admin
+        if ($user->role === 'church_admin' && $user->church_id != $churchId) {
+            return response()->json(['message' => 'Forbidden'], 403);
+        }
+
+        $year = (int) $r->get('year', date('Y'));
+        $month = (int) $r->get('month', date('n'));
+
+        $start = Carbon::create($year, $month, 1)->startOfMonth();
+        $end = (clone $start)->endOfMonth();
+
+        // group totals by type per day (or just totals)
+        $daily = Payment::where('church_id', $churchId)
+            ->whereBetween('created_at', [$start, $end])
+            ->selectRaw('DATE(created_at) as day, type, SUM(amount) as total')
+            ->groupBy(['day', 'type'])
+            ->orderBy('day')
+            ->get();
+
+        $totals = Payment::where('church_id', $churchId)
+            ->whereBetween('created_at', [$start, $end])
+            ->selectRaw('type, SUM(amount) as total, COUNT(*) as count')
+            ->groupBy('type')
+            ->get();
+
+        return response()->json([
+            'period' => ['start' => $start->toDateString(), 'end' => $end->toDateString()],
+            'daily' => $daily,
+            'totals' => $totals,
+        ]);
+    }
+
+    /**
+     * Export payments CSV
+     * GET /api/admin/finance/payments/export
+     */
+    public function exportPaymentsCsv(Request $r): StreamedResponse
+    {
+        $user = $r->user();
+        $this->authorize('viewAny', Payment::class);
+
+        $q = Payment::query();
+
+        if ($r->get('church_id')) {
+            // ensure church_admin only exports their church
+            if ($user->role === 'church_admin' && $user->church_id != $r->get('church_id')) {
+                return response()->json(['message' => 'Forbidden'], 403);
+            }
+            $q->where('church_id', $r->get('church_id'));
+        } elseif ($user->role === 'church_admin') {
+            $q->where('church_id', $user->church_id);
+        }
+
+        if ($from = $r->get('from')) {
+            $q->whereDate('created_at', '>=', $from);
+        }
+        if ($to = $r->get('to')) {
+            $q->whereDate('created_at', '<=', $to);
+        }
+        if ($type = $r->get('type')) {
+            $q->where('type', $type);
+        }
+
+        $q->orderBy('created_at', 'desc');
+
+        $filename = 'payments_export_'.now()->format('Ymd_His').'.csv';
+
+        $headers = [
+            'Content-Type' => 'text/csv',
+            'Content-Disposition' => "attachment; filename=\"$filename\"",
+        ];
+
+        $callback = function () use ($q) {
+            $handle = fopen('php://output', 'w');
+            // header row
+            fputcsv($handle, ['id', 'church_id', 'member_id', 'type', 'amount', 'currency', 'status', 'reference', 'created_at', 'description']);
+            // chunk through results to avoid memory problems
+            $q->chunk(200, function ($rows) use ($handle) {
+                foreach ($rows as $r) {
+                    fputcsv($handle, [
+                        $r->id,
+                        $r->church_id,
+                        $r->member_id,
+                        $r->type,
+                        (string) $r->amount,
+                        $r->currency ?? '',
+                        $r->status ?? '',
+                        $r->reference ?? '',
+                        $r->created_at ? $r->created_at->toDateTimeString() : '',
+                        $r->description ?? '',
+                    ]);
+                }
+            });
+            fclose($handle);
+        };
+
+        return response()->stream($callback, 200, $headers);
+    }
+
+    /**
+     * Create reconciliation record (link bank statement to payment)
+     * POST /api/admin/finance/reconciliations
+     */
+    public function storeReconciliation(Request $r)
+    {
+        $this->authorize('create', Reconciliation::class);
+
+        $data = $r->validate([
+            'payment_id' => 'nullable|exists:payments,id',
+            'statement_reference' => 'nullable|string',
+            'statement_date' => 'nullable|date',
+            'statement_amount' => 'nullable|numeric',
+            'notes' => 'nullable|array',
+            'status' => 'nullable|in:pending,reconciled,unmatched',
+            'church_id' => 'nullable|exists:churches,id',
+        ]);
+
+        // if user is church_admin ensure church_id matches
+        $user = $r->user();
+        if ($user->role === 'church_admin' && ! empty($data['church_id']) && $data['church_id'] != $user->church_id) {
+            return response()->json(['message' => 'Forbidden'], 403);
+        }
+        // optional: enforce church_id from payment if payment provided
+        if (! empty($data['payment_id'])) {
+            $payment = Payment::find($data['payment_id']);
+            if ($payment && $user->role === 'church_admin' && $payment->church_id != $user->church_id) {
+                return response()->json(['message' => 'Forbidden'], 403);
+            }
+        }
+
+        $rec = Reconciliation::create(array_merge($data, ['created_by' => $user->id ?? null]));
+
+        return response()->json($rec, 201);
+    }
 }

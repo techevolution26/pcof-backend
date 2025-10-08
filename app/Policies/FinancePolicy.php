@@ -1,65 +1,56 @@
 <?php
+
 namespace App\Policies;
+
+use App\Models\Payment;
 use App\Models\User;
-use App\Models\Finance;
 use Illuminate\Auth\Access\HandlesAuthorization;
+
 class FinancePolicy
 {
     use HandlesAuthorization;
 
-    /**
-     * Determine whether the user can view any models.
-     */
-    public function viewAny(User $user): bool
+    public function before(User $user, $ability)
     {
-        return $user->hasPermissionTo('view finances');
+        if ($user->role === 'superadmin') {
+            return true;
+        }
     }
 
-    /**
-     * Determine whether the user can view the model.
-     */
-    public function view(User $user, Finance $finance): bool
+    public function viewAny(User $user)
     {
-        return $user->hasPermissionTo('view finances');
+        return in_array($user->role, ['superadmin', 'church_admin']);
     }
 
-    /**
-     * Determine whether the user can create models.
-     */
-    public function create(User $user): bool
+    public function view(User $user, Payment $payment)
     {
-        return $user->hasPermissionTo('create finances');
+        if ($user->role === 'church_admin') {
+            return isset($payment->church_id) && $payment->church_id == $user->church_id;
+        }
+
+        return false;
     }
 
-    /**
-     * Determine whether the user can update the model.
-     */
-    public function update(User $user, Finance $finance): bool
+    public function create(User $user)
     {
-        return $user->hasPermissionTo('update finances');
+        return in_array($user->role, ['superadmin', 'church_admin']);
     }
 
-    /**
-     * Determine whether the user can delete the model.
-     */
-    public function delete(User $user, Finance $finance): bool
+    public function update(User $user, Payment $payment)
     {
-        return $user->hasPermissionTo('delete finances');
+        if ($user->role === 'church_admin') {
+            return isset($payment->church_id) && $payment->church_id == $user->church_id;
+        }
+
+        return false;
     }
 
-    /**
-     * Determine whether the user can restore the model.
-     */
-    public function restore(User $user, Finance $finance): bool
+    public function delete(User $user, Payment $payment)
     {
-        return $user->hasPermissionTo('restore finances');
-    }
+        if ($user->role === 'church_admin') {
+            return isset($payment->church_id) && $payment->church_id == $user->church_id;
+        }
 
-    /**
-     * Determine whether the user can permanently delete the model.
-     */
-    public function forceDelete(User $user, Finance $finance): bool
-    {
-        return $user->hasPermissionTo('force delete finances');
+        return false;
     }
 }

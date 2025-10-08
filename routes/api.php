@@ -183,5 +183,28 @@ Route::middleware(['auth:sanctum', 'scope_church_admin'])->prefix('admin')->grou
     Route::put('/designations/{id}', [DesignationController::class, 'update']);
 
     Route::apiResource('ministers', App\Http\Controllers\Api\Admin\MinisterController::class);
+    // finance
+    Route::get('finance/payments', [App\Http\Controllers\Api\Admin\FinanceController::class, 'payments']);
+    Route::post('finance/payments', [App\Http\Controllers\Api\Admin\FinanceController::class, 'storePayment']);
+    Route::post('finance/payments/{id}/approve', [App\Http\Controllers\Api\Admin\FinanceController::class, 'approvePayment']);
+    Route::post('finance/payments/{id}/reject', [App\Http\Controllers\Api\Admin\FinanceController::class, 'rejectPayment'] ?? function () {
+        abort(404);
+    });
+
+    Route::get('finance/payments/export', [App\Http\Controllers\Api\Admin\FinanceController::class, 'exportPaymentsCsv']);
+    Route::get('finance/ledger', [App\Http\Controllers\Api\Admin\FinanceController::class, 'ledger']);
+    Route::get('finance/summary', [App\Http\Controllers\Api\Admin\FinanceController::class, 'summary']);
+    Route::get('finance/admin-summary', [App\Http\Controllers\Api\Admin\FinanceController::class, 'adminSummary']);
+
+    // tithes
+    Route::get('finance/tithes', [App\Http\Controllers\Api\Admin\FinanceController::class, 'tithes']);
+    Route::post('finance/tithes', [App\Http\Controllers\Api\Admin\FinanceController::class, 'storeTithe']);
+
+    // reconciliations
+    Route::get('finance/reconciliations', [\App\Http\Controllers\Api\Admin\ReconciliationController::class, 'index']);
+    Route::post('finance/reconciliations', [\App\Http\Controllers\Api\Admin\ReconciliationController::class, 'store']);
+    Route::get('finance/reconciliations/{id}', [\App\Http\Controllers\Api\Admin\ReconciliationController::class, 'show']);
+    Route::put('finance/reconciliations/{id}', [\App\Http\Controllers\Api\Admin\ReconciliationController::class, 'update']);
+    Route::delete('finance/reconciliations/{id}', [\App\Http\Controllers\Api\Admin\ReconciliationController::class, 'destroy']);
 
 });
