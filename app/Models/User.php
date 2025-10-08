@@ -19,7 +19,7 @@ class User extends Authenticatable
      * @var list<string>
      */
     protected $fillable = [
-        'name', 'email', 'password', 'role', 'is_active', 'church_id','approved_at', 'approved_by',
+        'name', 'email', 'password', 'role', 'is_active', 'church_id', 'approved_at', 'approved_by',
     ];
 
     protected $hidden = [
@@ -93,6 +93,19 @@ class User extends Authenticatable
         return $this->roles()->with('permissions')->get()->pluck('permissions')->flatten()->pluck('name')->contains($permissionName);
     }
 
-    // /
+    // app/Models/User.php
+    public function isSuper()
+    {
+        return $this->role === 'superadmin';
+    }
 
+    public function isChurchAdmin()
+    {
+        return $this->role === 'church_admin';
+    }
+
+    public function church()
+    {
+        return $this->belongsTo(Church::class);
+    }
 }

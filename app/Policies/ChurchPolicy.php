@@ -28,14 +28,16 @@ class ChurchPolicy
         return in_array($user->role, ['superadmin', 'church_admin', 'viewer']);
     }
 
-    public function view(User $user, Church $church): bool
+    public function view(User $user, Church $church)
     {
-        // superadmin allowed in before(); church_admin is allowed for their church (if admin_user_id set)
-        if ($user->role === 'church_admin') {
-            return (int) $church->admin_user_id === (int) $user->id || (int) $church->id === (int) $user->church_id;
+        if ($user->isSuper()) {
+            return true;
+        }
+        if ($user->isChurchAdmin()) {
+            return $user->church_id === $church->id;
         }
 
-        return $user->role === 'superadmin';
+        return false;
     }
 
     public function create(User $user): bool

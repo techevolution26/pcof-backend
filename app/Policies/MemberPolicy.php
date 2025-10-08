@@ -21,12 +21,13 @@ class MemberPolicy
 
     public function view(User $user, Member $member): bool
     {
-        if ($user->role === 'superadmin') {
-            return true;
+        // superadmin handled in before()
+        // allow church_admins to view when the member belongs to their church
+        if ($user->role === 'church_admin' && $user->church_id) {
+            return (int) $member->church_id === (int) $user->church_id;
         }
 
-        // allow church_admins seeing members of their churches
-        return $user->role === 'church_admin' && $member->church_id && $member->church->admin_user_id === $user->id;
+        return false;
     }
 
     public function create(User $user): bool
@@ -36,11 +37,19 @@ class MemberPolicy
 
     public function update(User $user, Member $member): bool
     {
-        return $user->role === 'superadmin' || ($user->role === 'church_admin' && $member->church && $member->church->admin_user_id === $user->id);
+        if ($user->role === 'church_admin' && $user->church_id) {
+            return (int) $member->church_id === (int) $user->church_id;
+        }
+
+        return false;
     }
 
     public function delete(User $user, Member $member): bool
     {
-        return $user->role === 'superadmin' || ($user->role === 'church_admin' && $member->church && $member->church->admin_user_id === $user->id);
+        if ($user->role === 'church_admin' && $user->church_id) {
+            return (int) $member->church_id === (int) $user->church_id;
+        }
+
+        return false;
     }
 }

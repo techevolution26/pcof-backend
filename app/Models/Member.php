@@ -22,6 +22,7 @@ class Member extends Model
         'phone',
         'member_number',
         'designation_id',
+        'department_id',
         'is_active',
     ];
 
@@ -44,6 +45,13 @@ class Member extends Model
     public function designation()
     {
         return $this->belongsTo(Designation::class);
+    }
+
+    // app/Models/Member.php
+    public function department()
+    {
+        // assuming members table has department_id column
+        return $this->belongsTo(Department::class, 'department_id');
     }
 
     public function ministers()

@@ -3,6 +3,7 @@
 use App\Http\Controllers\Api\Admin\AssemblyController;
 use App\Http\Controllers\Api\Admin\AssetController;
 use App\Http\Controllers\Api\Admin\ChurchController;
+use App\Http\Controllers\Api\Admin\ChurchSummaryController;
 use App\Http\Controllers\Api\Admin\DesignationController;
 use App\Http\Controllers\Api\Admin\EventController;
 use App\Http\Controllers\Api\Admin\FinanceController;
@@ -32,7 +33,7 @@ Route::middleware('auth:sanctum')->get('/me', function (Request $request) {
     return response()->json(['user' => $request->user()]);
 });
 
-Route::middleware('auth:sanctum')->post('auth/logout', [AuthController::class, 'logout']);
+Route::middleware('auth:sanctum')->post('logout', [AuthController::class, 'logout']);
 
 // Public
 Route::get('churches', [PublicChurchController::class, 'index']);
@@ -107,7 +108,7 @@ Route::middleware('auth:sanctum')->prefix('admin')->group(function () {
     Route::delete('assemblies/{id}', [AssemblyController::class, 'destroy']);
 
     // finance
-   Route::get('finance/payments', [FinanceController::class, 'payments']);
+    Route::get('finance/payments', [FinanceController::class, 'payments']);
     Route::post('finance/payments', [FinanceController::class, 'storePayment']);
     Route::get('finance/tithes', [FinanceController::class, 'tithes']);
     Route::post('finance/tithes', [FinanceController::class, 'storeTithe']);
@@ -154,25 +155,33 @@ Route::middleware('auth:sanctum')->prefix('admin')->group(function () {
 });
 
 // Protected church_admin
-// Route::middleware(['auth:sanctum', 'scope_church_admin'])->prefix('admin')->group(function () {
-//     // Auth
-//     Route::post('/logout', [AuthController::class, 'logout']);
-//     Route::get('/me', [AuthController::class, 'me']);
+Route::middleware(['auth:sanctum', 'scope_church_admin'])->prefix('admin')->group(function () {
+    // Auth
+    Route::post('logout', [AuthController::class, 'logout']);
+    Route::get('/me', [AuthController::class, 'me']);
+    Route::get('churches/{id}/summary', [ChurchSummaryController::class, 'summary']);
 
-//     // Churches
-//     Route::apiResource('churches', ChurchController::class);
+    Route::get('finance/summary', [FinanceController::class, 'summary']);
+    Route::get('churches', [ChurchController::class, 'index']);
+    Route::get('churches/{id}', [ChurchController::class, 'show']);
+    // church-scoped endpoints
+    Route::get('church/{id}/members', [MemberController::class, 'index']);
+    Route::get('church/{id}/assets', [AssetController::class, 'index']);
+    Route::get('church/{id}/finance/summary', [FinanceController::class, 'summary']);
 
-//     // Users (superadmin)
-//     Route::apiResource('users', UserController::class);
+    // departments
+    Route::get('/departments', [DepartmentController::class, 'index']);
+    Route::post('/departments', [DepartmentController::class, 'store']);
+    Route::get('/departments/{id}', [DepartmentController::class, 'show']);
+    Route::put('/departments/{id}', [DepartmentController::class, 'update']);
+    Route::delete('/departments/{id}', [DepartmentController::class, 'destroy']);
 
-//     // Assets
-//     Route::apiResource('assets', AssetController::class);
+    // designations
+    Route::get('/designations', [DesignationController::class, 'index']);
+    Route::post('/designations', [DesignationController::class, 'store']);
+    Route::get('/designations/{id}', [DesignationController::class, 'show']);
+    Route::put('/designations/{id}', [DesignationController::class, 'update']);
 
-//     // Finance
-//     Route::get('finance/summary', [FinanceController::class, 'summary']);
-//     Route::get('finance/admin-summary', [FinanceController::class, 'adminSummary']);
-//     Route::get('payments', [FinanceController::class, 'payments']); // or PaymentController@index
-//     Route::post('payments', [FinanceController::class, 'storePayment']);
-//     Route::get('tithes', [FinanceController::class, 'tithes']);
-//     Route::post('tithes', [FinanceController::class, 'storeTithe']);
-// });
+    Route::apiResource('ministers', App\Http\Controllers\Api\Admin\MinisterController::class);
+
+});
