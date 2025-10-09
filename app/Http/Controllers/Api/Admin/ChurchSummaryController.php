@@ -88,4 +88,97 @@ class ChurchSummaryController extends Controller
             'recent_events' => $recentEvents,
         ]);
     }
+
+    public function financeSummary(Request $r, $id)
+    {
+        $church = Church::findOrFail($id);
+
+        // policy check (superadmin bypass in policy->before)
+        $this->authorize('view', $church);
+
+        $days = (int) $r->get('days', 30);
+        $start = Carbon::now()->subDays($days);
+
+        // Basic totals (last $days)
+        $paymentsQ = Payment::where('church_id', $church->id)
+            ->where('created_at', '>=', $start);
+
+        $totalPayments = (float) $paymentsQ->sum('amount');
+        $countPayments = (int) $paymentsQ->count();
+
+        $tithesQ = Tithe::where('church_id', $church->id)
+            ->where('created_at', '>=', $start);
+
+        $totalTithes = (float) $tithesQ->sum('amount');
+        $countTithes = (int) $tithesQ->count();
+
+        // Pending collections (submitted / pending statuses)
+        $pendingQ = Payment::where('church_id', $church->id)
+            ->whereIn('status', ['submitted', 'pending']);
+
+        $pendingCollectionsTotal = (float) $pendingQ->sum('amount');
+        $pendingCollectionsCount = (int) $pendingQ->count();
+
+        // Breakdown by payment type (for charts)
+        $byType = Payment::where('church_id', $church->id)
+            ->selectRaw('type, COALESCE(SUM(amount),0) as total, COUNT(*) as count')
+            ->groupBy('type')
+            ->get();
+
+        // Recent payments (limit)
+        $recentPaymentsRaw = Payment::with('member')
+            ->where('church_id', $church->id)
+            ->orderByDesc('created_at')
+            ->limit(20)
+            ->get();
+
+        // Normalize recent payments: include member_name
+        $recentPayments = $recentPaymentsRaw->map(function ($p) {
+            return [
+                'id' => $p->id,
+                'type' => $p->type,
+                'amount' => (float) $p->amount,
+                'currency' => $p->currency ?? null,
+                'status' => $p->status ?? null,
+                'reference' => $p->reference ?? null,
+                'member_id' => $p->member_id,
+                'member_name' => $p->member ? trim(($p->member->first_name ?? '').' '.($p->member->last_name ?? '')) : null,
+                'created_at' => $p->created_at ? $p->created_at->toDateTimeString() : null,
+            ];
+        });
+
+        // Optional cashflow: totals this month & this year (extra useful)
+        $monthStart = Carbon::now()->startOfMonth();
+        $monthTotal = (float) Payment::where('church_id', $church->id)
+            ->where('created_at', '>=', $monthStart)
+            ->sum('amount');
+
+        $yearStart = Carbon::now()->startOfYear();
+        $yearTotal = (float) Payment::where('church_id', $church->id)
+            ->where('created_at', '>=', $yearStart)
+            ->sum('amount');
+
+        return response()->json([
+            'church_id' => $church->id,
+            'days' => $days,
+
+            'total_payments' => $totalPayments,
+            'count_payments' => $countPayments,
+
+            'total_tithes' => $totalTithes,
+            'count_tithes' => $countTithes,
+
+            'pending_collections' => [
+                'total' => $pendingCollectionsTotal,
+                'count' => $pendingCollectionsCount,
+            ],
+
+            'by_type' => $byType,               // [{ type, total, count }, ...]
+            'recent_payments' => $recentPayments, // normalized array
+
+            // extras
+            'month_total' => $monthTotal,
+            'year_total' => $yearTotal,
+        ]);
+    }
 }

@@ -60,5 +60,16 @@ class AuthServiceProvider extends ServiceProvider
         Gate::define('manage-users', function ($user) {
             return $user->role === 'superadmin' || $user->hasPermission('manage users');
         });
+
+        Gate::define('create-payment-for-church', function (User $user, $churchId = null) {
+            if ($user->role === 'superadmin') {
+                return true;
+            }
+            if ($user->role === 'church_admin') {
+                return $user->church_id && ($churchId === null || $user->church_id == $churchId);
+            }
+
+            return false;
+        });
     }
 }

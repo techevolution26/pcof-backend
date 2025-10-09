@@ -160,8 +160,9 @@ Route::middleware(['auth:sanctum', 'scope_church_admin'])->prefix('admin')->grou
     Route::post('logout', [AuthController::class, 'logout']);
     Route::get('/me', [AuthController::class, 'me']);
     Route::get('churches/{id}/summary', [ChurchSummaryController::class, 'summary']);
+    Route::get('churches/{id}/finance-summary', [ChurchSummaryController::class, 'financeSummary']);
 
-    Route::get('finance/summary', [FinanceController::class, 'summary']);
+    Route::get('/finance/summary', [ChurchSummaryController::class, 'financesummary']);
     Route::get('churches', [ChurchController::class, 'index']);
     Route::get('churches/{id}', [ChurchController::class, 'show']);
     // church-scoped endpoints
@@ -187,6 +188,9 @@ Route::middleware(['auth:sanctum', 'scope_church_admin'])->prefix('admin')->grou
     Route::get('finance/payments', [App\Http\Controllers\Api\Admin\FinanceController::class, 'payments']);
     Route::post('finance/payments', [App\Http\Controllers\Api\Admin\FinanceController::class, 'storePayment']);
     Route::post('finance/payments/{id}/approve', [App\Http\Controllers\Api\Admin\FinanceController::class, 'approvePayment']);
+    Route::get('finance/payments/{id}', [App\Http\Controllers\Api\Admin\FinanceController::class, 'show'] ?? function () {
+        abort(404);
+    });
     Route::post('finance/payments/{id}/reject', [App\Http\Controllers\Api\Admin\FinanceController::class, 'rejectPayment'] ?? function () {
         abort(404);
     });
@@ -206,5 +210,16 @@ Route::middleware(['auth:sanctum', 'scope_church_admin'])->prefix('admin')->grou
     Route::get('finance/reconciliations/{id}', [\App\Http\Controllers\Api\Admin\ReconciliationController::class, 'show']);
     Route::put('finance/reconciliations/{id}', [\App\Http\Controllers\Api\Admin\ReconciliationController::class, 'update']);
     Route::delete('finance/reconciliations/{id}', [\App\Http\Controllers\Api\Admin\ReconciliationController::class, 'destroy']);
+
+    Route::get('/events', [EventController::class, 'index']);
+    Route::post('/events', [EventController::class, 'store']);
+    Route::get('/events/{id}', [EventController::class, 'show']);
+    Route::post('/events/{id}', [EventController::class, 'update']);
+    Route::delete('/events/{id}', [EventController::class, 'destroy']);
+
+    // RSVP endpoints
+    Route::get('/events/{id}/rsvps', [\App\Http\Controllers\Api\Admin\EventRsvpController::class, 'index']);
+    Route::post('/event-rsvps', [\App\Http\Controllers\Api\Admin\EventRsvpController::class, 'store']);
+    Route::delete('/event-rsvps/{id}', [\App\Http\Controllers\Api\Admin\EventRsvpController::class, 'destroy']);
 
 });

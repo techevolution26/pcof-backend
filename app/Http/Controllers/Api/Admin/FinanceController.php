@@ -3,6 +3,8 @@
 namespace App\Http\Controllers\Api\Admin;
 
 use App\Http\Controllers\Controller;
+use App\Models\Event;
+use App\Models\Member;
 use App\Models\Payment;
 use App\Models\Reconciliation;
 use App\Models\Tithe;
@@ -19,6 +21,9 @@ class FinanceController extends Controller
     // list payments (donations, event fees, etc.)
     public function payments(Request $r)
     {
+        // ensure user can list payments
+        $this->authorize('viewAny', Payment::class);
+
         $q = Payment::query();
         if ($r->church_id) {
             $q->where('church_id', $r->church_id);
@@ -28,6 +33,16 @@ class FinanceController extends Controller
         }
 
         return $q->orderByDesc('created_at')->paginate(30);
+    }
+
+    public function show($id)
+    {
+        $payment = Payment::with(['member', 'event', 'transactions', 'reconciliations'])->findOrFail($id);
+
+        // authorize using policy (PaymentPolicy@view)
+        $this->authorize('view', $payment);
+
+        return response()->json($payment);
     }
 
     /**
@@ -55,20 +70,48 @@ class FinanceController extends Controller
     public function storePayment(Request $r)
     {
         $this->authorize('create', Payment::class);
+
         $data = $r->validate([
             'church_id' => 'nullable|exists:churches,id',
-            'type' => 'nullable|string',
-            'payment_method' => 'nullable|string',
-            'amount' => 'required|numeric',
-            'currency' => 'nullable|string',
-            'status' => 'nullable|string',
-            'reference' => 'nullable|string',
-            'metadata' => 'nullable|array',
             'member_id' => 'nullable|exists:members,id',
+            'type' => ['required', 'string', 'in:donation,tithe,event_fee,offering,other'],
+            'payment_method' => ['nullable', 'string', 'in:card,mpesa,bank,cash,in-person'],
+            'amount' => 'required|numeric|min:0.01',
+            'currency' => 'nullable|string|max:8',
+            'status' => 'nullable|string', // consider enum/allowed list
+            'reference' => 'nullable|string|max:191',
+            'metadata' => 'nullable|array',
+            'description' => 'nullable|string',
         ]);
-        $p = Payment::create($data);
 
-        return response()->json($p, 201);
+        $user = $r->user();
+
+        // If church_admin, enforce the church to be their own (avoid abuse)
+        if ($user->role === 'church_admin') {
+            // override incoming church_id or require match
+            $data['church_id'] = $user->church_id;
+            if (empty($data['church_id'])) {
+                return response()->json(['message' => 'No church associated with account'], 403);
+            }
+        } else {
+            // for superadmin: allow provided church_id or null
+        }
+
+        // If a member_id is provided, ensure member belongs to the church (if church_id set)
+        if (! empty($data['member_id']) && ! empty($data['church_id'])) {
+            $member = \App\Models\Member::find($data['member_id']);
+            if (! $member || $member->church_id != $data['church_id']) {
+                return response()->json(['message' => 'Member does not belong to the selected church'], 422);
+            }
+        }
+
+        // Set defaults / audit fields
+        $data['status'] = $data['status'] ?? 'submitted';
+        $data['created_by'] = $user->id;
+
+        $payment = \App\Models\Payment::create($data);
+
+        return response()->json($payment, 201);
     }
 
     // tithes

@@ -1,4 +1,5 @@
 <?php
+
 namespace App\Models;
 
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -33,11 +34,19 @@ class Event extends Model
     ];
 
     // add accessor to return full URL (or null)
-    protected $appends = ['image_url'];
+    protected $appends = ['image_url', 'scope'];
+
+    public function getScopeAttribute()
+    {
+        return $this->church_id ? 'church' : 'national';
+    }
 
     public function getImageUrlAttribute()
     {
-        if (!$this->image_path) return null;
+        if (! $this->image_path) {
+            return null;
+        }
+
         // Storage::url returns a storage path (e.g. /storage/events/xxx.jpg).
         // url(...) returns absolute URL based on app url.
         return url(Storage::url($this->image_path));
