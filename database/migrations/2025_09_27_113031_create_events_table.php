@@ -15,6 +15,8 @@ return new class extends Migration
             $table->id();
             $table->foreignId('church_id')->nullable()->constrained('churches')->nullOnDelete();
             $table->foreignId('meeting_id')->nullable()->constrained('meetings')->nullOnDelete();
+            $table->foreignId('assembly_id')->nullable()->constrained('assemblies')->nullOnDelete();
+            $table->boolean(column: 'is_national')->default(false);
             $table->string('title');
             $table->text('description')->nullable();
             $table->timestamp('starts_at')->nullable();

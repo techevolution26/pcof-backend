@@ -74,11 +74,12 @@ class FinanceController extends Controller
         $data = $r->validate([
             'church_id' => 'nullable|exists:churches,id',
             'member_id' => 'nullable|exists:members,id',
+            'event_id' => 'nullable|exists:events,id',
             'type' => ['required', 'string', 'in:donation,tithe,event_fee,offering,other'],
             'payment_method' => ['nullable', 'string', 'in:card,mpesa,bank,cash,in-person'],
             'amount' => 'required|numeric|min:0.01',
             'currency' => 'nullable|string|max:8',
-            'status' => 'nullable|string', // consider enum/allowed list
+            'status' => 'nullable|string',
             'reference' => 'nullable|string|max:191',
             'metadata' => 'nullable|array',
             'description' => 'nullable|string',
@@ -94,7 +95,7 @@ class FinanceController extends Controller
                 return response()->json(['message' => 'No church associated with account'], 403);
             }
         } else {
-            // for superadmin: allow provided church_id or null
+
         }
 
         // If a member_id is provided, ensure member belongs to the church (if church_id set)
@@ -169,44 +170,100 @@ class FinanceController extends Controller
     public function adminSummary(Request $r)
     {
         $user = $r->user();
-        // allow only superadmin and church_admin (adjust roles as needed)
+        // allow only superadmin and church_admin
         if (! $user || ! in_array($user->role, ['superadmin', 'church_admin'])) {
             return response()->json(['message' => 'Forbidden'], 403);
         }
 
-        $churchId = $r->get('church_id');
         $days = (int) $r->get('days', 30);
         $start = Carbon::now()->subDays($days);
 
-        $paymentsQ = Payment::query();
-        $tithesQ = Tithe::query();
-
-        if ($churchId) {
-            $paymentsQ->where('church_id', $churchId);
-            $tithesQ->where('church_id', $churchId);
+        // If user is church_admin force church_id to user's church
+        $churchId = $r->get('church_id');
+        if ($user->role === 'church_admin') {
+            $churchId = $user->church_id;
         }
 
-        $totalPayments = (float) $paymentsQ->where('created_at', '>=', $start)->sum('amount');
-        $countPayments = (int) $paymentsQ->where('created_at', '>=', $start)->count();
+        // Totals for the period
+        $paymentsQ_forTotals = Payment::query()->where('created_at', '>=', $start);
+        if ($churchId) {
+            $paymentsQ_forTotals->where('church_id', $churchId);
+        }
 
-        $totalTithes = (float) $tithesQ->where('created_at', '>=', $start)->sum('amount');
-        $countTithes = (int) $tithesQ->where('created_at', '>=', $start)->count();
+        $donations_total = (float) $paymentsQ_forTotals->sum('amount');
+        $count_payments = (int) $paymentsQ_forTotals->count();
 
-        $recentPayments = Payment::when($churchId, fn ($q) => $q->where('church_id', $churchId))
-            ->orderByDesc('created_at')->limit(20)
-            ->get(['id', 'type', 'amount', 'currency', 'status', 'reference', 'church_id', 'member_id', 'created_at']);
+        // Tithes totals
+        $tithesQ = Tithe::query()->where('created_at', '>=', $start);
+        if ($churchId) {
+            $tithesQ->where('church_id', $churchId);
+        }
+        $total_tithes = (float) $tithesQ->sum('amount');
+        $count_tithes = (int) $tithesQ->count();
+
+        // Pending collections (submitted/pending but not approved)
+        $pendingAgg = Payment::query();
+        if ($churchId) {
+            $pendingAgg->where('church_id', $churchId);
+        }
+        // you can adjust which statuses count as "pending" in your app
+        $pendingAgg->whereIn('status', ['submitted', 'pending']);
+        $pendingTotals = $pendingAgg->selectRaw('COALESCE(SUM(amount),0) as total, COUNT(*) as count')->first();
+        $pending_collections = [
+            'total' => (float) ($pendingTotals->total ?? 0),
+            'count' => (int) ($pendingTotals->count ?? 0),
+        ];
+
+        // Recent payments (paginated)
+        $recentLimit = max(1, (int) $r->get('recent_limit', 20));
+        $page = max(1, (int) $r->get('page', 1));
+
+        $paymentsQuery = Payment::with(['member']) // eager load member to avoid N+1
+            ->orderByDesc('created_at');
+
+        if ($churchId) {
+            $paymentsQuery->where('church_id', $churchId);
+        }
+
+        $pag = $paymentsQuery->paginate($recentLimit, ['*'], 'page', $page);
+
+        // normalize recent payments: include member_name and phone for UI convenience
+        $recentPayments = $pag->getCollection()->map(function ($p) {
+            return [
+                'id' => $p->id,
+                'type' => $p->type,
+                'amount' => (float) $p->amount,
+                'currency' => $p->currency ?? null,
+                'reference' => $p->reference ?? null,
+                'status' => $p->status ?? null,
+                'member_id' => $p->member_id ?? null,
+                'member_name' => $p->member ? trim(($p->member->first_name ?? '').' '.($p->member->last_name ?? '')) : null,
+                'phone' => $p->member->phone ?? null,
+                'church_id' => $p->church_id ?? null,
+                'created_at' => $p->created_at ? $p->created_at->toDateTimeString() : null,
+            ];
+        })->toArray();
+
+        // build meta
+        $meta = [
+            'current_page' => $pag->currentPage(),
+            'last_page' => $pag->lastPage(),
+            'per_page' => $pag->perPage(),
+            'total' => $pag->total(),
+        ];
 
         return response()->json([
             'days' => $days,
-            'total_payments' => $totalPayments,
-            'count_payments' => $countPayments,
-            'total_tithes' => $totalTithes,
-            'count_tithes' => $countTithes,
+            'total_payments' => $donations_total,
+            'count_payments' => $count_payments,
+            'total_tithes' => $total_tithes,
+            'count_tithes' => $count_tithes,
+            'pending_collections' => $pending_collections,
             'recent_payments' => $recentPayments,
+            'meta' => $meta,
         ]);
     }
 
-    // in App\Models\Payment.php (and/or Asset model)
     public function getFileUrlAttribute()
     {
         if (empty($this->file_path)) {
@@ -242,7 +299,7 @@ class FinanceController extends Controller
         $start = Carbon::create($year, $month, 1)->startOfMonth();
         $end = (clone $start)->endOfMonth();
 
-        // group totals by type per day (or just totals)
+        // grouping totals by type per day (or just totals)
         $daily = Payment::where('church_id', $churchId)
             ->whereBetween('created_at', [$start, $end])
             ->selectRaw('DATE(created_at) as day, type, SUM(amount) as total')
@@ -305,7 +362,6 @@ class FinanceController extends Controller
 
         $callback = function () use ($q) {
             $handle = fopen('php://output', 'w');
-            // header row
             fputcsv($handle, ['id', 'church_id', 'member_id', 'type', 'amount', 'currency', 'status', 'reference', 'created_at', 'description']);
             // chunk through results to avoid memory problems
             $q->chunk(200, function ($rows) use ($handle) {

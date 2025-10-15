@@ -75,7 +75,7 @@ Route::middleware('auth:sanctum')->prefix('admin')->group(function () {
 
     // summary/dashboard
     Route::get('summarized', [SummaryController::class, 'index']);
-    Route::get('finance', [FinanceController::class, 'adminSummary']);
+    Route::get('finance/summary', [FinanceController::class, 'adminSummary']);
 
     // churches
     Route::get('churches', [ChurchController::class, 'index']);

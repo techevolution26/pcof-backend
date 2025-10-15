@@ -24,6 +24,7 @@ class Event extends Model
         'image_path',
         'capacity',
         'is_cancelled',
+        'is_national',
     ];
 
     protected $casts = [

@@ -24,14 +24,17 @@ return new class extends Migration
             $table->string('status')->default('pending'); // pending, succeeded, failed
             $table->string('reference')->nullable()->index();
             $table->string('description')->nullable();
+            $table->timestamp('approved_at')->nullable();
+            $table->foreignId('approved_by')->nullable()->constrained('users')->nullOnDelete();
             $table->json('metadata')->nullable();
             $table->timestamps();
             $table->softDeletes();
             $table->foreignId('deleted_by')->nullable()->constrained('users')->nullOnDelete();
 
             $table->index(['church_id', 'type', 'status']);
-            $table->index(['event_id', 'member_id',]);
-
+            $table->index(['event_id', 'member_id']);
+            $table->index(['approved_at']);
+            $table->index(['approved_by']);
 
         });
 
